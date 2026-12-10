@@ -3,7 +3,8 @@ import type * as lib from '@clusterio/lib';
 import {Client, GatewayIntentBits, REST, Routes} from 'discord.js';
 import type {Message} from 'discord.js';
 import {
-    CHANNEL_OFF, ChatEvent, ChatFromDiscordEvent, channelText, datetime, formatForDiscord, resolveChannelId,
+    ChatEvent, ChatFromDiscordEvent, channelProblem, channelText, datetime, formatForDiscord, isChannelOff,
+    resolveChannelId,
 } from './index.js';
 
 /* Controller-side halves of the chat relay.
@@ -25,6 +26,8 @@ const MAX_MESSAGE_LENGTH = 1950;
 const MIN_WORD_BREAK_FILL = 0.5;
 
 const ERROR_UNKNOWN_CHANNEL = 10003;
+const ERROR_MISSING_ACCESS = 50001;
+const ERROR_MISSING_PERMISSIONS = 50013;
 
 // Factorio chat scroll is a shared, scarce resource; be stricter than Discord is.
 const INBOUND_BUCKET_SIZE = 5;
@@ -107,6 +110,9 @@ export default async function(context: ControllerPluginContext) {
     const warnedBadChannel = new Set<string>();
     const warnedSendFail = new Set<number>();
 
+    // What checkSettings last complained about, so an unchanged problem is logged once.
+    let settingProblems = new Set<string>();
+
     const buckets = new Map<string, Bucket>();
 
     // Serialise reconnects so two quick config changes can't interleave and have
@@ -124,20 +130,72 @@ export default async function(context: ControllerPluginContext) {
 
     const nameOf = (instance: Readonly<InstanceRecord>) => instance.config.get('instance.name');
 
-    const channelOf = (instance: Readonly<InstanceRecord>): string | null => {
-        const mapping = controller.config.get('chat_relay.discord_channel_mapping') as
-            Record<string, string> | undefined;
+    const legacyMapping = () => (
+        controller.config.get('chat_relay.discord_channel_mapping') ?? {}
+    ) as Record<string, unknown>;
 
-        return resolveChannelId(
-            instance.config.get('chat_relay.channel_id'),
-            mapping?.[nameOf(instance)],
-            controller.config.get('chat_relay.default_channel_id'),
-        );
+    /** The instance's entry in the legacy table. Own keys only, or the name `constructor` finds a function. */
+    const legacyOf = (instance: Readonly<InstanceRecord>): unknown => {
+        const mapping = legacyMapping();
+        const name = nameOf(instance);
+
+        return Object.prototype.hasOwnProperty.call(mapping, name) ? mapping[name] : undefined;
     };
 
-    const isOff = (instance: Readonly<InstanceRecord>) => (
-        channelText(instance.config.get('chat_relay.channel_id')).toLowerCase() === CHANNEL_OFF
+    /** Own setting, legacy entry and controller default, in the order they are read. */
+    const settingsOf = (instance: Readonly<InstanceRecord>): [unknown, unknown, unknown] => [
+        instance.config.get('chat_relay.channel_id'),
+        legacyOf(instance),
+        controller.config.get('chat_relay.default_channel_id'),
+    ];
+
+    const channelOf = (instance: Readonly<InstanceRecord>): string | null => (
+        resolveChannelId(...settingsOf(instance))
     );
+
+    /**
+     * Name every setting that cannot work, once each until it changes. Runs when a setting
+     * changes rather than per chat line, so a typo is one log line and not one per message.
+     */
+    const checkSettings = () => {
+        const problems = new Set<string>();
+        const check = (where: string, value: unknown) => {
+            const problem = channelProblem(value);
+            if (problem) problems.add(`${where} ${problem}. Nothing is relayed through it.`);
+        };
+
+        check('chat_relay.default_channel_id', controller.config.get('chat_relay.default_channel_id'));
+
+        const names = new Set<string>();
+        for (const instance of controller.instances.values()) {
+            if (instance.status === 'deleted') continue;
+
+            names.add(nameOf(instance));
+            check(
+                `chat_relay.channel_id of instance ${nameOf(instance)}`,
+                instance.config.get('chat_relay.channel_id'),
+            );
+        }
+
+        for (const [name, value] of Object.entries(legacyMapping())) {
+            if (names.has(name)) {
+                check(`chat_relay.discord_channel_mapping entry ${name}`, value);
+            } else {
+                // A renamed instance leaves its entry behind and moves to the default channel.
+                problems.add(`chat_relay.discord_channel_mapping entry ${name} matches no instance and is ignored.`);
+            }
+        }
+
+        if (!controller.config.get('chat_relay.message_template').includes('__content__')) {
+            problems.add('chat_relay.message_template has no __content__ in it; the default template is used.');
+        }
+
+        for (const problem of problems) {
+            if (!settingProblems.has(problem)) logger.warn(`[Chat Relay] ${problem}`);
+        }
+
+        settingProblems = problems;
+    };
 
     // --------------------------------------------------------------- outbound
 
@@ -145,7 +203,10 @@ export default async function(context: ControllerPluginContext) {
     const outboundChannel = (instance: Readonly<InstanceRecord>): string | null => {
         const channelId = channelOf(instance);
 
-        if (!channelId && !isOff(instance) && !warnedNoChannel.has(instance.id)) {
+        // Only when nothing is set anywhere: `off` is a choice, and checkSettings names a bad value.
+        const nothingSet = settingsOf(instance).every(value => !channelText(value));
+
+        if (!channelId && nothingSet && !warnedNoChannel.has(instance.id)) {
             warnedNoChannel.add(instance.id);
             logger.warn(
                 `[Chat Relay] No Discord channel for instance ${nameOf(instance)}: set chat_relay.channel_id`
@@ -181,12 +242,21 @@ export default async function(context: ControllerPluginContext) {
                     body: {content: chunk, allowedMentions: {parse: []}},
                 });
             } catch (err) {
-                if (codeOf(err) === ERROR_UNKNOWN_CHANNEL) {
+                const code = codeOf(err);
+                let reason: string | null = null;
+
+                if (code === ERROR_UNKNOWN_CHANNEL) {
+                    reason = 'does not exist or is not visible to the bot';
+                } else if (code === ERROR_MISSING_ACCESS || code === ERROR_MISSING_PERMISSIONS) {
+                    reason = 'cannot be written to by the bot';
+                }
+
+                // A channel that is wrong stays wrong for every line, so say it once.
+                if (reason) {
                     if (!warnedBadChannel.has(channelId)) {
                         warnedBadChannel.add(channelId);
                         logger.warn(
-                            `[Chat Relay] Discord channel ${channelId} does not exist or is not visible`
-                            + ` to the bot; dropping messages for ${source}.`,
+                            `[Chat Relay] Discord channel ${channelId} ${reason}; dropping messages for ${source}.`,
                         );
                     }
                 } else {
@@ -212,10 +282,11 @@ export default async function(context: ControllerPluginContext) {
     // previous:current status pairs worth a line. A controller or host restart moves
     // instances through `unknown`, which is deliberately not here.
     const STATUS_NOTICES: Record<string, string> = {
-        'starting:running': '**INSTANCE STARTED**',
-        'starting:stopped': '**INSTANCE FAILED TO START**',
-        'stopping:stopped': '**INSTANCE STOPPED**',
-        'running:stopped': '**INSTANCE STOPPED UNEXPECTEDLY**',
+        'starting:running': 'STARTED',
+        'starting:stopped': 'FAILED TO START',
+        'stopping:stopped': 'STOPPED',
+        // A crash and `instance kill` are the same status change, so the line claims neither.
+        'running:stopped': 'STOPPED WITHOUT SHUTTING DOWN',
     };
 
     const HOST_NOTICES: Record<string, string> = {
@@ -228,7 +299,15 @@ export default async function(context: ControllerPluginContext) {
         if (!controller.config.get('chat_relay.notify_instance_status')) return;
 
         const notice = STATUS_NOTICES[`${prev}:${instance.status}`];
-        if (notice) await sendMessage(instance, datetime(), notice);
+        if (!notice) return;
+
+        const channelId = outboundChannel(instance);
+        if (!channelId) return;
+
+        // Not through the message template: on a shared channel the name has to be in the
+        // line whatever the template says.
+        const name = nameOf(instance);
+        await post(channelId, name, datetime(), `**INSTANCE ${name} ${notice}**`);
     };
 
     /** A host is not tied to one instance, so its lines go to the default channel. */
@@ -236,7 +315,7 @@ export default async function(context: ControllerPluginContext) {
         if (!controller.config.get('chat_relay.notify_host_connections')) return;
 
         const notice = HOST_NOTICES[event];
-        const channelId = channelText(controller.config.get('chat_relay.default_channel_id'));
+        const channelId = resolveChannelId(null, null, controller.config.get('chat_relay.default_channel_id'));
         if (!notice || !channelId) return;
 
         const hostName = controller.hosts.get(connection.id)?.name ?? String(connection.id);
@@ -437,6 +516,7 @@ export default async function(context: ControllerPluginContext) {
         warnedBadChannel.clear();
         warnedSendFail.clear();
         buckets.clear();
+        checkSettings();
         enqueue(syncGateway).catch(err => {
             logger.error(`[Chat Relay] Discord gateway sync failed:\n${stackOf(err)}`);
         });
@@ -461,6 +541,8 @@ export default async function(context: ControllerPluginContext) {
             || field === 'chat_relay.discord_channel_mapping'
         ) {
             channelsChanged();
+        } else if (field === 'chat_relay.message_template') {
+            checkSettings();
         }
     });
 
@@ -472,8 +554,7 @@ export default async function(context: ControllerPluginContext) {
     // Notices are not awaited: the controller should not wait on Discord to finish a
     // status change or a host handshake.
     const logNoticeFailure = (err: unknown) => {
-        logger.error(`[Chat Relay] Notice failed:
-${stackOf(err)}`);
+        logger.error(`[Chat Relay] Notice failed:\n${stackOf(err)}`);
     };
 
     controller.hooks.instanceStatusChanged.attach(plugin.name, async (instance, prev) => {
@@ -494,5 +575,6 @@ ${stackOf(err)}`);
         await closeGateway();
     });
 
+    checkSettings();
     await connect();
 }
