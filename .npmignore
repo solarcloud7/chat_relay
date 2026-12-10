@@ -1,0 +1,5 @@
+# Not needed to run the plugin. This file also keeps dist/ in the package, which .gitignore would leave out.
+/test
+/coverage
+/tsconfig.test.json
+/vitest.config.js

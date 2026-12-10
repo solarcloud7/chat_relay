@@ -257,6 +257,12 @@ describe('hasMessageContentIntent', () => {
         expect(await hasMessageContentIntent(answering(1 << 15))).toBe(false);
     });
 
+    it.each([[{}], [{flags: '262144'}], [null], ['x']])('is null when the answer has no flags (%#)', async (answer) => {
+        const odd: RestReader = {get: async () => answer};
+
+        expect(await hasMessageContentIntent(odd)).toBeNull();
+    });
+
     it('is null when Discord does not answer', async () => {
         const failing: RestReader = {get: async () => { throw new Error('x'); }};
 

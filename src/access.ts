@@ -1,7 +1,7 @@
 import {
     ApplicationFlags, ChannelType, OverwriteType, PermissionFlagsBits, RESTJSONErrorCodes, Routes,
 } from 'discord.js';
-import type {APIApplication, APIGuild, APIGuildMember} from 'discord.js';
+import type {APIGuild, APIGuildMember} from 'discord.js';
 import type {ChannelId} from './channels.js';
 import type {Diagnostic} from './diagnostics.js';
 
@@ -238,10 +238,14 @@ export function describeAccess(channelId: ChannelId, access: ChannelAccess, used
  */
 export async function hasMessageContentIntent(rest: RestReader): Promise<boolean | null> {
     try {
-        const application = await rest.get('/applications/@me') as Pick<APIApplication, 'flags'>;
-        const granted = ApplicationFlags.GatewayMessageContent | ApplicationFlags.GatewayMessageContentLimited;
+        const application = await rest.get('/applications/@me');
+        if (typeof application !== 'object' || application === null || !('flags' in application)) return null;
 
-        return (application.flags & granted) !== 0;
+        const {flags} = application;
+        if (typeof flags !== 'number') return null;
+
+        const granted = ApplicationFlags.GatewayMessageContent | ApplicationFlags.GatewayMessageContentLimited;
+        return (flags & granted) !== 0;
     } catch {
         return null;
     }

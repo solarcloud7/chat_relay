@@ -56,4 +56,17 @@ describe('OncePerKey', () => {
 
         expect(ran).toEqual(['x', 'y', 'x']);
     });
+
+    it('runs again for a key that was forgotten', () => {
+        const ran: string[] = [];
+        const guard = new OncePerKey<string>();
+
+        guard.once('x', () => ran.push('x'));
+        guard.once('y', () => ran.push('y'));
+        guard.forget('x');
+        guard.once('x', () => ran.push('x'));
+        guard.once('y', () => ran.push('y'));
+
+        expect(ran).toEqual(['x', 'y', 'x']);
+    });
 });

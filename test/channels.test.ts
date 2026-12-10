@@ -147,11 +147,24 @@ describe('ChannelDirectory', () => {
         it('lists every channel with what uses it, running or not', () => {
             const directory = new ChannelDirectory(D, {}, [one, two, stopped]);
 
-            expect([...directory.usage()]).toEqual([[D, ['One', 'Five', 'host notices']], [B, ['Two']]]);
+            expect([...directory.usage(true)]).toEqual([[D, ['One', 'Five', 'host notices']], [B, ['Two']]]);
+        });
+
+        it('leaves host notices out when they are off', () => {
+            const directory = new ChannelDirectory(D, {}, [one, two]);
+
+            expect([...directory.usage(false)]).toEqual([[D, ['One']], [B, ['Two']]]);
+        });
+
+        it('counts the default channel for host notices alone', () => {
+            const directory = new ChannelDirectory(D, {}, [two]);
+
+            expect([...directory.usage(true)]).toEqual([[B, ['Two']], [D, ['host notices']]]);
+            expect([...directory.usage(false)]).toEqual([[B, ['Two']]]);
         });
 
         it('is empty when nothing is configured', () => {
-            expect([...new ChannelDirectory(null, {}, [one]).usage()]).toEqual([]);
+            expect([...new ChannelDirectory(null, {}, [one]).usage(true)]).toEqual([]);
         });
     });
 

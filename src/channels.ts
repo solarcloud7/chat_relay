@@ -143,7 +143,7 @@ export class ChannelDirectory {
     }
 
     /** Every channel something is sent to, with the names of what uses it. */
-    usage(): Map<ChannelId, string[]> {
+    usage(hostNotices: boolean): Map<ChannelId, string[]> {
         const usage = new Map<ChannelId, string[]>();
 
         for (const instance of this.instances) {
@@ -151,7 +151,8 @@ export class ChannelDirectory {
             if (channelId) usage.set(channelId, [...usage.get(channelId) ?? [], instance.name]);
         }
 
-        const fallback = this.defaultChannel;
+        // Host notices go to the default channel, whether or not an instance uses it.
+        const fallback = hostNotices ? this.defaultChannel : null;
         if (fallback) usage.set(fallback, [...usage.get(fallback) ?? [], 'host notices']);
 
         return usage;

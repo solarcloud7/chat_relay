@@ -44,6 +44,11 @@ export class OncePerKey<K> {
         run();
     }
 
+    /** Let it run again for this key. */
+    forget(key: K): void {
+        this.seen.delete(key);
+    }
+
     reset(): void {
         this.seen.clear();
     }

@@ -175,11 +175,29 @@ export default async function(context: ControllerPluginContext) {
         const inspector = new ChannelInspector(discord, botUserId);
         const found: Diagnostic[] = [];
 
-        for (const [channelId, usedBy] of directory().usage()) {
+        const hostNotices = controller.config.get('chat_relay.notify_host_connections');
+
+        for (const [channelId, usedBy] of directory().usage(hostNotices)) {
             found.push(describeAccess(channelId, await inspector.inspect(channelId), usedBy));
         }
 
         accessReport.report(found);
+    };
+
+    // The check is several requests to Discord. It is queued instead of awaited, so neither
+    // controller startup nor a config change waits on it, and changes that arrive while one
+    // is queued share it.
+    let accessCheckQueued = false;
+    const requestAccessCheck = () => {
+        if (accessCheckQueued) return;
+
+        accessCheckQueued = true;
+        enqueue(async () => {
+            accessCheckQueued = false;
+            await checkAccess();
+        }).catch(err => {
+            logger.error(`[Chat Relay] Discord channel check failed:\n${stackOf(err)}`);
+        });
     };
 
     // --------------------------------------------------------------- outbound
@@ -208,15 +226,20 @@ export default async function(context: ControllerPluginContext) {
                 await discord.post(Routes.channelMessages(channelId), {
                     body: {content: chunk, allowedMentions: {parse: []}},
                 });
+                refusedChannels.forget(channelId);
             } catch (err) {
                 const reason = channelFailure(err);
 
                 if (reason) {
-                    // The channel is the problem and stays the problem, so say why once.
-                    refusedChannels.once(channelId, () => logger.warn(
-                        `[Chat Relay] Discord channel ${channelId} refused a line from ${source}: ${reason}.`
-                        + ' Dropping what is sent there.',
-                    ));
+                    // The channel is the problem and stays the problem, so say why once, and
+                    // ask Discord again what the bot may do there.
+                    refusedChannels.once(channelId, () => {
+                        logger.warn(
+                            `[Chat Relay] Discord channel ${channelId} refused a line from ${source}: ${reason}.`
+                            + ' Dropping what is sent there.',
+                        );
+                        requestAccessCheck();
+                    });
                 } else {
                     logger.error(`[Chat Relay] Discord send failed for ${source}:\n${stackOf(err)}`);
                 }
@@ -438,7 +461,7 @@ export default async function(context: ControllerPluginContext) {
 
         // A new token can be a different bot, so say again what it may do in each channel.
         accessReport.reset();
-        await checkAccess();
+        requestAccessCheck();
     };
 
     // ----------------------------------------------------------------- wiring
@@ -449,12 +472,10 @@ export default async function(context: ControllerPluginContext) {
         unreachableInstances.reset();
         buckets.clear();
         checkSettings();
-        enqueue(async () => {
-            await syncGateway();
-            await checkAccess();
-        }).catch(err => {
+        enqueue(syncGateway).catch(err => {
             logger.error(`[Chat Relay] Discord gateway sync failed:\n${stackOf(err)}`);
         });
+        requestAccessCheck();
     };
 
     controller.handle(ChatEvent, async (request: ChatEvent, src: lib.Address) => {
