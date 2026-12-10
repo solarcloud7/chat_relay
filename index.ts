@@ -96,8 +96,57 @@ declare module '@clusterio/lib' {
     interface ControllerConfigFields {
         'chat_relay.discord_bot_token': string;
         'chat_relay.datetime_on_message': boolean;
+        'chat_relay.default_channel_id': string | null;
+        'chat_relay.message_template': string;
+        'chat_relay.notify_instance_status': boolean;
+        'chat_relay.notify_host_connections': boolean;
         'chat_relay.discord_channel_mapping': Record<string, string>;
     }
+
+    interface InstanceConfigFields {
+        'chat_relay.channel_id': string | null;
+    }
+}
+
+/** Value of the instance's `chat_relay.channel_id` that turns the relay off for it. */
+export const CHANNEL_OFF = 'off';
+
+/**
+ * Pick the Discord channel for one instance. Its own setting wins, then the legacy
+ * name-keyed mapping, then the controller default. Returns null when the relay is off
+ * for the instance or nothing is configured for it.
+ */
+export function resolveChannelId(
+    instanceChannel: unknown,
+    legacyChannel: unknown,
+    defaultChannel: unknown,
+): string | null {
+    const own = channelText(instanceChannel);
+    if (own.toLowerCase() === CHANNEL_OFF) return null;
+
+    return own || channelText(legacyChannel) || channelText(defaultChannel) || null;
+}
+
+/**
+ * A config value as channel text. An ID typed into the legacy table through clusterioctl
+ * is stored as a number, so the value is not always a string.
+ */
+export function channelText(value: unknown): string {
+    return value === null || value === undefined ? '' : String(value).trim();
+}
+
+/** Fill `__instance_name__` and `__content__` in the template for lines sent to Discord. */
+export function formatForDiscord(template: string, instanceName: string, content: string): string {
+    // A replacer function, so a `$&` typed by a player is not treated as a pattern.
+    return template.replace(/__instance_name__|__content__/g, (placeholder) => (
+        placeholder === '__content__' ? content : instanceName
+    ));
+}
+
+/** Timestamp put in front of lines sent to Discord, in the local time of the process. */
+export function datetime(now = new Date()): string {
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())} ${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
 }
 
 export const plugin: lib.PluginDeclaration = {
@@ -119,13 +168,51 @@ export const plugin: lib.PluginDeclaration = {
             type: 'boolean',
             initialValue: true,
         },
+        'chat_relay.default_channel_id': {
+            title: 'Default Discord Channel',
+            description:
+                'Channel ID used by every instance that does not set chat_relay.channel_id in its own'
+                + ' config. Host connection notices are sent here.',
+            type: 'string',
+            optional: true,
+        },
+        'chat_relay.message_template': {
+            title: 'Message Template',
+            description:
+                'Template for lines sent to Discord. __instance_name__ is replaced with the name of the'
+                + ' instance and __content__ with the line. Use __content__ alone to leave the name out.',
+            type: 'string',
+            initialValue: '[__instance_name__] __content__',
+        },
+        'chat_relay.notify_instance_status': {
+            title: 'Notify Instance Status',
+            description: 'Send a line to the channel of an instance when it starts, stops or fails to start.',
+            type: 'boolean',
+            initialValue: true,
+        },
+        'chat_relay.notify_host_connections': {
+            title: 'Notify Host Connections',
+            description: 'Send a line to the default channel when a host connects or disconnects.',
+            type: 'boolean',
+            initialValue: true,
+        },
         'chat_relay.discord_channel_mapping': {
-            title: 'Discord Channels',
-            description: 'Instance and Discord channel ID relations, used in both directions',
+            title: 'Discord Channels (legacy)',
+            description:
+                'Instance name and Discord channel ID relations from before chat_relay.channel_id existed.'
+                + ' Read only for an instance that has no channel in its own config.',
             type: 'object',
-            initialValue: {
-                'S1': '123',
-            },
+            initialValue: {},
+        },
+    },
+    instanceConfigFields: {
+        'chat_relay.channel_id': {
+            title: 'Discord Channel',
+            description:
+                'Channel ID this instance relays chat to and from. Empty uses the controller\'s'
+                + ' chat_relay.default_channel_id; "off" relays nothing for this instance.',
+            type: 'string',
+            optional: true,
         },
     },
     messages: [

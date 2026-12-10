@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Default channel in the controller config, and a channel per instance in the instance config
+- `off` as an instance channel relays nothing for that instance
+- Template for lines sent to Discord, with the instance name
+- Instance start and stop notices, and host connection notices
+- Discord messages are sent to running instances only
+- The channel mapping table is read as a fallback and starts empty
+
 ## v1.0.6
 
 - Bidirectional

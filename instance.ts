@@ -1,15 +1,9 @@
 import type {InstancePluginContext} from '@clusterio/host';
-import {ChatEvent, ChatFromDiscordEvent, sanitiseForFactorio} from './index.js';
+import {ChatEvent, ChatFromDiscordEvent, datetime, sanitiseForFactorio} from './index.js';
 
 interface ChatMessage {
     datetime: string;
     message: string;
-}
-
-function datetime(): string {
-    const now = new Date();
-    const p = (n: number) => String(n).padStart(2, '0');
-    return `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())} ${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
 }
 
 // Message body only. `.+?` (not `\S+`) so a manual save named 'my map' still parses.
