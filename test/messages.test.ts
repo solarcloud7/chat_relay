@@ -4,17 +4,17 @@ import {MessageTemplate, hostNotice, instanceNotice} from '../src/messages.js';
 
 describe('MessageTemplate', () => {
     it('fills in the instance name and the line', () => {
-        const template = MessageTemplate.parse('[__instance_name__] __content__');
+        const template = MessageTemplate.parse('[{instance_name}] {content}');
 
         expect(template.render('S1', 'hi')).toBe('[S1] hi');
         expect(template.isFallback).toBe(false);
     });
 
     it('leaves the name out when the template does', () => {
-        expect(MessageTemplate.parse('__content__').render('S1', 'hi')).toBe('hi');
+        expect(MessageTemplate.parse('{content}').render('S1', 'hi')).toBe('hi');
     });
 
-    it.each(['[__instance_name__]', '', null, 7])('falls back to the default for %j', (raw) => {
+    it.each(['[{instance_name}]', '', null, 7])('falls back to the default for %j', (raw) => {
         const template = MessageTemplate.parse(raw);
 
         expect(template.isFallback).toBe(true);
@@ -22,13 +22,27 @@ describe('MessageTemplate', () => {
     });
 
     it('does not read a line as a replacement pattern', () => {
-        expect(MessageTemplate.parse('__content__').render('S1', 'a $& b $1')).toBe('a $& b $1');
+        expect(MessageTemplate.parse('{content}').render('S1', 'a $& b $1')).toBe('a $& b $1');
+    });
+
+    it('does not expand a placeholder typed in a chat line', () => {
+        const template = MessageTemplate.parse('[{instance_name}] {content}');
+
+        expect(template.render('S1', 'see {instance_name} and {content}')).toBe('[S1] see {instance_name} and {content}');
+    });
+
+    it('leaves braces around any other word alone', () => {
+        expect(MessageTemplate.parse('{server} {} {content}').render('S1', 'hi')).toBe('{server} {} hi');
+    });
+
+    it('does not use the old underscore placeholders', () => {
+        expect(MessageTemplate.parse('[__instance_name__] __content__').isFallback).toBe(true);
     });
 
     it('does not expand an instance name that is a placeholder', () => {
-        const template = MessageTemplate.parse('[__instance_name__] __content__');
+        const template = MessageTemplate.parse('[{instance_name}] {content}');
 
-        expect(template.render('__content__', 'hi')).toBe('[__content__] hi');
+        expect(template.render('{content}', 'hi')).toBe('[{content}] hi');
     });
 });
 

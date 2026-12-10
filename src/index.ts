@@ -7,6 +7,12 @@ import type {Static} from '@sinclair/typebox';
  * before it leaves, and the instance cleans it again before it reaches game.print.
  */
 
+/** Names of the dashboard inputs in src/web, as the config fields below refer to them. */
+export const CHANNEL_INPUT = 'chat_relay.channel';
+export const TEMPLATE_INPUT = 'chat_relay.template';
+
+export const CHECK_CHANNEL_PERMISSION = 'chat_relay.channel.check';
+
 export const chatFromDiscord = Type.Object({
     author_name: Type.String(),
     channel_id: Type.String(),
@@ -92,6 +98,59 @@ export class ChatEvent {
     }
 }
 
+/** What Discord says about a channel: whether the bot can use it, and what it is called. */
+export class ChannelCheckResult {
+    constructor(
+        /** The bot can read and send there, and the test line was posted if one was asked for. */
+        public ok: boolean,
+        /** `#channel in Server`, or null when Discord would not say. */
+        public label: string | null,
+        /** Why the channel cannot be used. Empty when `ok`. */
+        public problems: string[],
+        /** A test line was posted to the channel. */
+        public sent: boolean,
+    ) {}
+
+    static jsonSchema = Type.Object({
+        'ok': Type.Boolean(),
+        'label': Type.Union([Type.String(), Type.Null()]),
+        'problems': Type.Array(Type.String()),
+        'sent': Type.Boolean(),
+    });
+
+    static fromJSON(json: Static<typeof ChannelCheckResult.jsonSchema>) {
+        return new this(json.ok, json.label, json.problems, json.sent);
+    }
+}
+
+/**
+ * Asked by the dashboard: look a channel up, and post a test line to it when asked to. The
+ * channel is whatever is typed in the field, saved or not.
+ */
+export class CheckChannelRequest {
+    declare ['constructor']: typeof CheckChannelRequest;
+    static type = 'request' as const;
+    static src = 'control' as const;
+    static dst = 'controller' as const;
+    static plugin = 'chat_relay' as const;
+    static permission = CHECK_CHANNEL_PERMISSION;
+    static Response = ChannelCheckResult;
+
+    constructor(
+        public channel: string,
+        public sendTestMessage: boolean,
+    ) {}
+
+    static jsonSchema = Type.Object({
+        'channel': Type.String(),
+        'sendTestMessage': Type.Boolean(),
+    });
+
+    static fromJSON(json: Static<typeof CheckChannelRequest.jsonSchema>) {
+        return new this(json.channel, json.sendTestMessage);
+    }
+}
+
 declare module '@clusterio/lib' {
     interface ControllerConfigFields {
         'chat_relay.discord_bot_token': string;
@@ -105,10 +164,14 @@ declare module '@clusterio/lib' {
     interface InstanceConfigFields {
         'chat_relay.channel_id': string | null;
     }
+
+    interface Permissions {
+        'chat_relay.channel.check': never;
+    }
 }
 
-/** Template for chat lines sent to Discord, and what stands in for one without `__content__`. */
-export const DEFAULT_TEMPLATE = '[__instance_name__] __content__';
+/** Template for chat lines sent to Discord, and what stands in for one without `{content}`. */
+export const DEFAULT_TEMPLATE = '[{instance_name}] {content}';
 
 /** Timestamp put in front of lines sent to Discord, in the local time of the process. */
 export function datetime(now = new Date()): string {
@@ -122,6 +185,7 @@ export const plugin: lib.PluginDeclaration = {
     description: 'Bidirectional chat relay between Factorio and Discord.',
     instanceEntrypoint: 'dist/node/src/instance.js',
     controllerEntrypoint: 'dist/node/src/controller.js',
+    webEntrypoint: './web',
     controllerConfigFields: {
         'chat_relay.discord_bot_token': {
             title: 'Discord Bot Token',
@@ -142,15 +206,17 @@ export const plugin: lib.PluginDeclaration = {
                 + ' config. Host connection notices are sent here. Empty or "off" for none.',
             type: 'string',
             optional: true,
+            inputComponent: CHANNEL_INPUT,
         },
         'chat_relay.message_template': {
             title: 'Message Template',
             description:
-                'Template for chat lines sent to Discord. __instance_name__ is replaced with the name of'
-                + ' the instance and __content__ with the line. Use __content__ alone to leave the name out.'
-                + ' A template without __content__ is ignored.',
+                'Template for chat lines sent to Discord. {instance_name} is replaced with the name of'
+                + ' the instance and {content} with the line. Use {content} alone to leave the name out.'
+                + ' A template without {content} is ignored.',
             type: 'string',
             initialValue: DEFAULT_TEMPLATE,
+            inputComponent: TEMPLATE_INPUT,
         },
         'chat_relay.notify_instance_status': {
             title: 'Notify Instance Status',
@@ -174,11 +240,23 @@ export const plugin: lib.PluginDeclaration = {
                 + ' edit this instance\'s config can connect it to any channel the bot is in.',
             type: 'string',
             optional: true,
+            inputComponent: CHANNEL_INPUT,
         },
     },
     messages: [
         ChatEvent,
         ChatFromDiscordEvent,
+        CheckChannelRequest,
+    ],
+    permissions: [
+        {
+            name: CHECK_CHANNEL_PERMISSION,
+            title: 'Check Discord channels',
+            description:
+                'Look up the name of any Discord channel the bot is in, and post a test line to it,'
+                + ' from the channel fields in the dashboard.',
+            grantByDefault: false,
+        },
     ],
     features: [
 		'ScriptCommands',

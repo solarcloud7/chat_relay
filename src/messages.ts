@@ -3,10 +3,10 @@ import {DEFAULT_TEMPLATE} from './index.js';
 
 /* The text of what is sent to Discord: chat lines through the template, and notices. */
 
-const CONTENT = '__content__';
-const INSTANCE_NAME = '__instance_name__';
+const CONTENT = '{content}';
+const PLACEHOLDER = /\{(instance_name|content)\}/g;
 
-/** The template for chat lines. Always has `__content__` in it. */
+/** The template for chat lines. Always has `{content}` in it. */
 export class MessageTemplate {
     private constructor(
         private readonly text: string,
@@ -14,7 +14,7 @@ export class MessageTemplate {
         readonly isFallback: boolean,
     ) {}
 
-    /** A template without `__content__` would post the same text for every line, so it is not used. */
+    /** A template without `{content}` would post the same text for every line, so it is not used. */
     static parse(raw: unknown): MessageTemplate {
         return typeof raw === 'string' && raw.includes(CONTENT)
             ? new MessageTemplate(raw, false)
@@ -22,10 +22,11 @@ export class MessageTemplate {
     }
 
     render(instanceName: string, content: string): string {
-        // One pass with a replacer function: a `$&` typed by a player is not a pattern, and
-        // an instance that is named like a placeholder is not expanded again.
-        return this.text.replace(new RegExp(`${INSTANCE_NAME}|${CONTENT}`, 'g'), (placeholder) => (
-            placeholder === CONTENT ? content : instanceName
+        // One pass with a replacer function: a `$&` typed by a player is not a pattern, and a
+        // `{content}` in a chat line or an instance name is not expanded again. Braces around
+        // any other word are left as they are.
+        return this.text.replace(PLACEHOLDER, (_match, name: string) => (
+            name === 'content' ? content : instanceName
         ));
     }
 }

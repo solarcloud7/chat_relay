@@ -2,6 +2,7 @@ import {
     ApplicationFlags, ChannelType, OverwriteType, PermissionFlagsBits, RESTJSONErrorCodes, Routes,
 } from 'discord.js';
 import type {APIGuild, APIGuildMember} from 'discord.js';
+import {parseChannelSetting} from './channels.js';
 import type {ChannelId} from './channels.js';
 import type {Diagnostic} from './diagnostics.js';
 
@@ -249,4 +250,57 @@ export async function hasMessageContentIntent(rest: RestReader): Promise<boolean
     } catch {
         return null;
     }
+}
+
+/** What a check of one channel found, for whoever asked from the dashboard. */
+export interface ChannelCheck {
+    /** The bot can read and send there, and the test line was posted if one was asked for. */
+    readonly ok: boolean;
+    /** `#channel in Server`, or null when Discord would not say. */
+    readonly label: string | null;
+    readonly problems: readonly string[];
+    readonly sent: boolean;
+}
+
+/** The bot's connection to Discord, as a check needs it. */
+export interface ChannelProbe {
+    readonly inspector: ChannelInspector;
+    send(channelId: ChannelId, content: string): Promise<void>;
+}
+
+/**
+ * Check a channel as it was typed: that it is a channel ID, that Discord knows it and that the
+ * bot may read and send there. With a `testLine` the line is posted too, which is the only
+ * proof that sending works. Nothing is posted to a channel that already has a problem.
+ */
+export async function checkChannel(
+    raw: unknown,
+    probe: ChannelProbe | null,
+    testLine: string | null,
+): Promise<ChannelCheck> {
+    const failed = (label: string | null, problems: readonly string[]): ChannelCheck => (
+        {ok: false, label, problems, sent: false}
+    );
+
+    const setting = parseChannelSetting(raw);
+    if (setting.kind === 'unset') return failed(null, ['no channel ID is entered']);
+    if (setting.kind === 'off') return failed(null, ['"off" relays nothing, so there is no channel to check']);
+    if (setting.kind === 'invalid') return failed(null, [`the value ${setting.problem}`]);
+    if (!probe) {
+        return failed(null, [
+            'the bot is not connected to Discord: check chat_relay.discord_bot_token and the controller log',
+        ]);
+    }
+
+    const access = await probe.inspector.inspect(setting.id);
+    const label = access.label === setting.id ? null : access.label;
+    if (access.problems.length > 0) return failed(label, access.problems);
+    if (testLine === null) return {ok: true, label, problems: [], sent: false};
+
+    try {
+        await probe.send(setting.id, testLine);
+    } catch (err) {
+        return failed(label, [channelFailure(err) ?? `Discord refused the test line (${errorMessage(err)})`]);
+    }
+    return {ok: true, label, problems: [], sent: true};
 }

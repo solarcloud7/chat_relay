@@ -2,12 +2,12 @@ import type {ControllerPluginContext, HostConnection, InstanceRecord} from '@clu
 import type * as lib from '@clusterio/lib';
 import {Client, GatewayIntentBits, REST, Routes} from 'discord.js';
 import type {Message} from 'discord.js';
-import {ChannelInspector, channelFailure, describeAccess, hasMessageContentIntent} from './access.js';
+import {ChannelInspector, channelFailure, checkChannel, describeAccess, hasMessageContentIntent} from './access.js';
 import {ChannelDirectory} from './channels.js';
 import type {ChannelId, InstanceView} from './channels.js';
 import {ChangeReporter, OncePerKey} from './diagnostics.js';
 import type {Diagnostic} from './diagnostics.js';
-import {ChatEvent, ChatFromDiscordEvent, datetime} from './index.js';
+import {ChannelCheckResult, ChatEvent, ChatFromDiscordEvent, CheckChannelRequest, datetime} from './index.js';
 import {MessageTemplate, hostNotice, instanceNotice} from './messages.js';
 import type {HostEvent} from './messages.js';
 
@@ -169,7 +169,7 @@ export default async function(context: ControllerPluginContext) {
         if (template().isFallback) {
             problems.push({
                 level: 'warn',
-                text: 'chat_relay.message_template has no __content__ in it; the default template is used.',
+                text: 'chat_relay.message_template has no {content} in it; the default template is used.',
             });
         }
 
@@ -495,6 +495,29 @@ export default async function(context: ControllerPluginContext) {
         if (!instance) return;
 
         await sendChat(instance, request.datetime, request.message);
+    });
+
+    // The dashboard's channel fields: the name of what is typed there, and the Test button.
+    controller.handle(CheckChannelRequest, async (request: CheckChannelRequest, src: lib.Address) => {
+        const discord = rest;
+        const probe = discord && botUserId && !shuttingDown ? {
+            inspector: new ChannelInspector(discord, botUserId),
+            send: async (channelId: ChannelId, content: string) => {
+                await discord.post(Routes.channelMessages(channelId), {
+                    body: {content, allowedMentions: {parse: []}},
+                });
+            },
+        } : null;
+        const user = controller.wsServer.controlConnections.get(src.id)?.user.name ?? 'an unknown user';
+        const testLine = request.sendTestMessage
+            ? `**CHAT RELAY TEST** sent from the Clusterio dashboard by ${user}`
+            : null;
+
+        const check = await checkChannel(request.channel, probe, testLine);
+        if (check.sent) {
+            logger.info(`[Chat Relay] Test line posted to ${check.label ?? request.channel} for ${user}.`);
+        }
+        return new ChannelCheckResult(check.ok, check.label, [...check.problems], check.sent);
     });
 
     controller.config.on('fieldChanged', (field) => {

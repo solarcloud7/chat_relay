@@ -35,6 +35,10 @@
     "@clusterio/controller": "workspace:^",
     "@clusterio/lib": "workspace:^",
     "@clusterio/web_ui": "workspace:^",
+    "@types/react": "catalog:",
+    "antd": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
     "vite": "catalog:",
     "vitest": "^5.1.2",
     "@vitest/coverage-v8": "^5.1.2"

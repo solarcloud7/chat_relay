@@ -2,9 +2,9 @@ import {OverwriteType, PermissionFlagsBits} from 'discord.js';
 import {describe, expect, it} from 'vitest';
 
 import {
-    ChannelInspector, channelFailure, describeAccess, effectivePermissions, hasMessageContentIntent,
+    ChannelInspector, channelFailure, checkChannel, describeAccess, effectivePermissions, hasMessageContentIntent,
 } from '../src/access.js';
-import type {GuildPermissions, Member, Overwrite, RestReader} from '../src/access.js';
+import type {ChannelProbe, GuildPermissions, Member, Overwrite, RestReader} from '../src/access.js';
 import {parseChannelSetting} from '../src/channels.js';
 import type {ChannelId} from '../src/channels.js';
 
@@ -267,5 +267,94 @@ describe('hasMessageContentIntent', () => {
         const failing: RestReader = {get: async () => { throw new Error('x'); }};
 
         expect(await hasMessageContentIntent(failing)).toBeNull();
+    });
+});
+
+describe('checkChannel', () => {
+    /** A connected bot over a fake Discord, recording what it was told to post. */
+    const probeOf = (channels: Record<string, unknown>, everyone?: bigint, sendError?: Error) => {
+        const posted: [string, string][] = [];
+        const probe: ChannelProbe = {
+            inspector: new ChannelInspector(new FakeDiscord(channels, everyone), 'bot'),
+            send: async (id, content) => {
+                if (sendError) throw sendError;
+                posted.push([id, content]);
+            },
+        };
+
+        return {probe, posted};
+    };
+
+    it('names a usable channel without posting when no test line is asked for', async () => {
+        const {probe, posted} = probeOf({[A]: textChannel()});
+
+        expect(await checkChannel(A, probe, null)).toEqual({ok: true, label: '#chat in Guild', problems: [], sent: false});
+        expect(posted).toEqual([]);
+    });
+
+    it('posts the test line to a usable channel', async () => {
+        const {probe, posted} = probeOf({[A]: textChannel()});
+
+        expect(await checkChannel(` ${A} `, probe, 'test')).toEqual(
+            {ok: true, label: '#chat in Guild', problems: [], sent: true},
+        );
+        expect(posted).toEqual([[A, 'test']]);
+    });
+
+    it('posts nothing to a channel the bot may not send in, and names the channel', async () => {
+        const {probe, posted} = probeOf({[A]: textChannel()}, ViewChannel);
+
+        expect(await checkChannel(A, probe, 'test')).toEqual({
+            ok: false,
+            label: '#chat in Guild',
+            problems: [expect.stringContaining('Send Messages')],
+            sent: false,
+        });
+        expect(posted).toEqual([]);
+    });
+
+    it('has no name for a channel that does not exist', async () => {
+        const {probe} = probeOf({});
+
+        expect(await checkChannel(A, probe, 'test')).toEqual(
+            {ok: false, label: null, problems: ['it does not exist'], sent: false},
+        );
+    });
+
+    it('reports a test line that Discord refuses', async () => {
+        const refused = Object.assign(new Error('Missing Permissions'), {code: 50013});
+        const {probe} = probeOf({[A]: textChannel()}, undefined, refused);
+
+        expect(await checkChannel(A, probe, 'test')).toEqual({
+            ok: false,
+            label: '#chat in Guild',
+            problems: ['the bot is not allowed to send messages in it'],
+            sent: false,
+        });
+    });
+
+    it('reports any other failure to post with what Discord said', async () => {
+        const {probe} = probeOf({[A]: textChannel()}, undefined, new Error('socket hang up'));
+
+        expect((await checkChannel(A, probe, 'test')).problems).toEqual(
+            ['Discord refused the test line (socket hang up)'],
+        );
+    });
+
+    it.each([
+        ['', 'no channel ID is entered'],
+        [null, 'no channel ID is entered'],
+        ['off', '"off" relays nothing, so there is no channel to check'],
+        ['general', 'the value is not a Discord channel ID'],
+    ])('does not ask Discord about %j', async (raw, problem) => {
+        const discord = new FakeDiscord({});
+        const probe: ChannelProbe = {inspector: new ChannelInspector(discord, 'bot'), send: async () => {}};
+
+        expect(await checkChannel(raw, probe, 'test')).toEqual({ok: false, label: null, problems: [problem], sent: false});
+        expect(discord.calls).toEqual([]);
+    });
+
+    it('says so when the bot is not connected', async () => {
+        expect((await checkChannel(A, null, 'test')).problems).toEqual([expect.stringContaining('not connected')]);
     });
 });
