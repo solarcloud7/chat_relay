@@ -23,7 +23,7 @@
   "main": "dist/node/index.js",
   "scripts": {
 		"prepare": "tsc --build && vite build",
-		"test": "echo \"Error: run tests from root\" && exit 1"
+		"test": "mocha --recursive test"
   },
   "peerDependencies": {
     "@clusterio/controller": "workspace:^",

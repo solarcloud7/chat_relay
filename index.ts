@@ -100,7 +100,8 @@ declare module '@clusterio/lib' {
         'chat_relay.message_template': string;
         'chat_relay.notify_instance_status': boolean;
         'chat_relay.notify_host_connections': boolean;
-        'chat_relay.discord_channel_mapping': Record<string, string>;
+        // Typed as what the config can hold, not what it should: src/channels.ts parses it.
+        'chat_relay.discord_channel_mapping': Record<string, unknown>;
     }
 
     interface InstanceConfigFields {
@@ -108,74 +109,8 @@ declare module '@clusterio/lib' {
     }
 }
 
-/** Channel value that turns the relay off. */
-export const CHANNEL_OFF = 'off';
-
-/** Template used when the configured one has no `__content__` in it. */
+/** Template for chat lines sent to Discord, and what stands in for one without `__content__`. */
 export const DEFAULT_TEMPLATE = '[__instance_name__] __content__';
-
-// Discord IDs are 64-bit numbers written in decimal.
-const CHANNEL_ID_RE = /^\d{17,20}$/;
-
-/** A config value as text. The legacy table can hold anything JSON can. */
-export function channelText(value: unknown): string {
-    return value === null || value === undefined ? '' : String(value).trim();
-}
-
-export function isChannelOff(value: unknown): boolean {
-    return channelText(value).toLowerCase() === CHANNEL_OFF;
-}
-
-/**
- * What is wrong with a channel value, or null when it is empty, `off` or a channel ID.
- * A number is always wrong: a Discord ID does not fit in one, so its last digits were
- * already lost when it was stored.
- */
-export function channelProblem(value: unknown): string | null {
-    const text = channelText(value);
-    if (!text || isChannelOff(value)) return null;
-
-    if (typeof value === 'number') {
-        return 'is stored as a number, which cannot hold a Discord ID exactly; store it as text, in quotes';
-    }
-
-    return typeof value === 'string' && CHANNEL_ID_RE.test(text) ? null : 'is not a Discord channel ID';
-}
-
-/**
- * Pick the Discord channel for one instance. The first of its own setting, the legacy
- * name-keyed entry and the controller default that holds anything decides. Returns null
- * when that value is `off` or is not a channel ID: a mistyped channel relays nothing,
- * rather than falling through to a channel nobody chose for the instance.
- */
-export function resolveChannelId(
-    instanceChannel: unknown,
-    legacyChannel: unknown,
-    defaultChannel: unknown,
-): string | null {
-    for (const value of [instanceChannel, legacyChannel, defaultChannel]) {
-        const text = channelText(value);
-        if (!text) continue;
-
-        return isChannelOff(value) || channelProblem(value) !== null ? null : text;
-    }
-
-    return null;
-}
-
-/**
- * Fill `__instance_name__` and `__content__` in the template for lines sent to Discord.
- * A template without `__content__` would post the same text for every line, so the
- * default is used in its place.
- */
-export function formatForDiscord(template: string, instanceName: string, content: string): string {
-    const used = template.includes('__content__') ? template : DEFAULT_TEMPLATE;
-
-    // A replacer function, so a `$&` typed by a player is not treated as a pattern.
-    return used.replace(/__instance_name__|__content__/g, (placeholder) => (
-        placeholder === '__content__' ? content : instanceName
-    ));
-}
 
 /** Timestamp put in front of lines sent to Discord, in the local time of the process. */
 export function datetime(now = new Date()): string {

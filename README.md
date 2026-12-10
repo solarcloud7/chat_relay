@@ -17,11 +17,22 @@ The channel an instance relays to and from is the first of these that is set:
 
 A cluster that sets only the default has one channel for every instance. Setting `chat_relay.channel_id` to `off` on an instance relays nothing for it.
 
-A value that is not a channel ID relays nothing and is named once in the controller log; the instance does not fall through to the next setting. An entry in the legacy table must hold the ID as text, because a number loses its last digits. An entry whose name matches no instance is ignored and logged, which is what a renamed instance leaves behind.
+A value that is not a channel ID relays nothing and is named in the controller log; the instance does not fall through to the next setting. An entry in the legacy table must hold the ID as text, because a number loses its last digits. An entry whose name matches no instance is ignored and logged, which is what a renamed instance leaves behind.
 
 A message written in a Discord channel is printed in every running instance that uses that channel.
 
 Anyone who may edit an instance's config (`core.instance.update_config`) can connect that instance to any channel the bot is in. The controller config needs `core.controller.update_config`.
+
+Checks
+------------------------
+
+When the controller starts, and again whenever a channel setting changes, the plugin writes to the controller log what it knows without sending anything:
+
+- Each setting that cannot work: a value that is not a channel ID, a legacy entry stored as a number or for an instance that does not exist, instances with no channel at all, a template without `__content__`.
+- For each channel in use, asked of Discord: its name and server and the instances that use it when the bot can read and send there, or else the reason. The reasons are that the channel does not exist, that the bot cannot see it, that it lacks View Channel or Send Messages (Send Messages in Threads for a thread), or that it is not a kind of channel that holds messages.
+- Whether the bot has the Message Content intent, which Discord to game needs.
+
+A line is written when it becomes true and not again until it changes. A send that Discord refuses because of the channel is logged once per channel with the reason.
 
 Notices
 ------------------------
@@ -55,3 +66,13 @@ Instance config
 | Field | Default | Meaning |
 |---|---|---|
 | `chat_relay.channel_id` | empty | Channel for this instance. Empty uses the default; `off` relays nothing. |
+
+Tests
+------------------------
+
+The channel settings, the notices and the permission check are in `src/` and have tests in `test/`. Like the build, they run inside a Clusterio workspace, with the plugin in `external_plugins/chat_relay`:
+
+```
+pnpm --filter @phidias0303/chat_relay run prepare
+pnpm --filter @phidias0303/chat_relay test
+```

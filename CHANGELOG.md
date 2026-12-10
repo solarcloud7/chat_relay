@@ -8,8 +8,10 @@
 - Instance start and stop notices, and host connection notices
 - Discord messages are sent to running instances only
 - The channel mapping table is read as a fallback and starts empty
-- A channel value that is not a Discord ID relays nothing and is logged once
-- A channel the bot may not write to is logged once instead of on every line
+- A channel value that is not a Discord ID relays nothing and is named in the log
+- At startup and after a channel change, each channel is checked with Discord: that it exists and that the bot may read and send there
+- A missing Message Content intent is named at startup
+- A send refused because of the channel is logged once with the reason instead of on every line
 
 ## v1.0.6
 
