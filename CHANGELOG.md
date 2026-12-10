@@ -12,6 +12,7 @@
 - At startup and after a channel change, each channel is checked with Discord: that it exists and that the bot may read and send there
 - A missing Message Content intent is named at startup
 - A send refused because of the channel is logged once with the reason instead of on every line
+- Source is in `src/` and tests in `test/`, run with `pnpm test` (Vitest)
 
 ## v1.0.6
 

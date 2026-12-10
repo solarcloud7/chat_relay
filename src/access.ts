@@ -1,7 +1,7 @@
 import {
     ApplicationFlags, ChannelType, OverwriteType, PermissionFlagsBits, RESTJSONErrorCodes, Routes,
 } from 'discord.js';
-import type {APIApplication, APIGuild, APIGuildMember, APIOverwrite} from 'discord.js';
+import type {APIApplication, APIGuild, APIGuildMember} from 'discord.js';
 import type {ChannelId} from './channels.js';
 import type {Diagnostic} from './diagnostics.js';
 
@@ -29,13 +29,28 @@ export interface Member {
     readonly roleIds: readonly string[];
 }
 
+/** The part of a Discord server that decides permissions. Discord's own guild object fits. */
+export interface GuildPermissions {
+    readonly id: string;
+    readonly owner_id: string;
+    readonly roles: readonly {readonly id: string, readonly permissions: string}[];
+}
+
+/** A channel's exception to the server's permissions, for one role or one member. */
+export interface Overwrite {
+    readonly id: string;
+    readonly type: OverwriteType;
+    readonly allow: string;
+    readonly deny: string;
+}
+
 /** The fields of a Discord channel object that are read here. Which exist depends on its type. */
 interface ChannelObject {
     readonly type: ChannelType;
     readonly name?: string | null;
     readonly guild_id?: string;
     readonly parent_id?: string | null;
-    readonly permission_overwrites?: readonly APIOverwrite[];
+    readonly permission_overwrites?: readonly Overwrite[];
 }
 
 interface GuildContext {
@@ -88,9 +103,9 @@ const has = (permissions: bigint, flag: bigint) => (permissions & flag) === flag
  * overwrites for everyone, for its roles and for the member itself, in Discord's order.
  */
 export function effectivePermissions(
-    guild: Pick<APIGuild, 'id' | 'owner_id' | 'roles'>,
+    guild: GuildPermissions,
     member: Member,
-    overwrites: readonly APIOverwrite[],
+    overwrites: readonly Overwrite[],
 ): bigint {
     if (guild.owner_id === member.userId) return EVERY_PERMISSION;
 
@@ -104,7 +119,7 @@ export function effectivePermissions(
 
     if (has(permissions, PermissionFlagsBits.Administrator)) return EVERY_PERMISSION;
 
-    const apply = (matching: readonly APIOverwrite[]) => {
+    const apply = (matching: readonly Overwrite[]) => {
         let allow = 0n;
         let deny = 0n;
 
@@ -175,7 +190,7 @@ export class ChannelInspector {
     }
 
     /** A thread has no overwrites of its own: the ones of its parent channel apply. */
-    private async overwritesOf(channel: ChannelObject, isThread: boolean): Promise<readonly APIOverwrite[]> {
+    private async overwritesOf(channel: ChannelObject, isThread: boolean): Promise<readonly Overwrite[]> {
         if (!isThread || !channel.parent_id) return channel.permission_overwrites ?? [];
 
         const parent = await this.rest.get(Routes.channel(channel.parent_id)) as ChannelObject;

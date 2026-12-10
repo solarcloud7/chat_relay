@@ -2,14 +2,14 @@ import type {ControllerPluginContext, HostConnection, InstanceRecord} from '@clu
 import type * as lib from '@clusterio/lib';
 import {Client, GatewayIntentBits, REST, Routes} from 'discord.js';
 import type {Message} from 'discord.js';
-import {ChannelInspector, channelFailure, describeAccess, hasMessageContentIntent} from './src/access.js';
-import {ChannelDirectory} from './src/channels.js';
-import type {ChannelId, InstanceView} from './src/channels.js';
-import {ChangeReporter, OncePerKey} from './src/diagnostics.js';
-import type {Diagnostic} from './src/diagnostics.js';
+import {ChannelInspector, channelFailure, describeAccess, hasMessageContentIntent} from './access.js';
+import {ChannelDirectory} from './channels.js';
+import type {ChannelId, InstanceView} from './channels.js';
+import {ChangeReporter, OncePerKey} from './diagnostics.js';
+import type {Diagnostic} from './diagnostics.js';
 import {ChatEvent, ChatFromDiscordEvent, datetime} from './index.js';
-import {MessageTemplate, hostNotice, instanceNotice} from './src/messages.js';
-import type {HostEvent} from './src/messages.js';
+import {MessageTemplate, hostNotice, instanceNotice} from './messages.js';
+import type {HostEvent} from './messages.js';
 
 /* Controller-side halves of the chat relay.
  * Outbound (Factorio -> Discord) talks to the REST API directly: no socket, no intents.
@@ -17,7 +17,7 @@ import type {HostEvent} from './src/messages.js';
  * Both are built from the same token and rebuilt by the same enqueue chain, so a token
  * rotation can't leave one half running on the old credential.
  *
- * Both directions ask a `ChannelDirectory` (src/channels.ts) which channel an instance uses.
+ * Both directions ask a `ChannelDirectory` (channels.ts) which channel an instance uses.
  * One is built from the live config for each use, so the two directions can never disagree
  * and nothing goes stale after a rename or an edit. `post` takes only a `ChannelId`, which
  * only the directory's parser produces.

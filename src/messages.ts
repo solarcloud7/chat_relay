@@ -1,5 +1,5 @@
 import type * as lib from '@clusterio/lib';
-import {DEFAULT_TEMPLATE} from '../index.js';
+import {DEFAULT_TEMPLATE} from './index.js';
 
 /* The text of what is sent to Discord: chat lines through the template, and notices. */
 

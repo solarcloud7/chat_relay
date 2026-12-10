@@ -23,7 +23,9 @@
   "main": "dist/node/index.js",
   "scripts": {
 		"prepare": "tsc --build && vite build",
-		"test": "mocha --recursive test"
+		"test": "tsc -p tsconfig.test.json && vitest run",
+		"test:watch": "vitest",
+		"coverage": "vitest run --coverage"
   },
   "peerDependencies": {
     "@clusterio/controller": "workspace:^",
@@ -33,7 +35,9 @@
     "@clusterio/controller": "workspace:^",
     "@clusterio/lib": "workspace:^",
     "@clusterio/web_ui": "workspace:^",
-    "vite": "catalog:"
+    "vite": "catalog:",
+    "vitest": "^5.1.2",
+    "@vitest/coverage-v8": "^5.1.2"
   },
   "dependencies": {
     "discord.js": "^14.27.0",

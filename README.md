@@ -67,12 +67,25 @@ Instance config
 |---|---|---|
 | `chat_relay.channel_id` | empty | Channel for this instance. Empty uses the default; `off` relays nothing. |
 
-Tests
+Layout and tests
 ------------------------
 
-The channel settings, the notices and the permission check are in `src/` and have tests in `test/`. Like the build, they run inside a Clusterio workspace, with the plugin in `external_plugins/chat_relay`:
+| Path | What is in it |
+|---|---|
+| `index.ts` | One line that re-exports `src/index.ts`. Clusterio looks for the plugin's index in this folder. |
+| `src/index.ts` | The plugin declaration, config fields and events. |
+| `src/controller.ts`, `src/instance.ts` | The two entrypoints: Discord on the controller, the game on the instance. |
+| `src/channels.ts` | Channel settings parsed into types, and which channel an instance uses. |
+| `src/messages.ts` | The message template and the notices. |
+| `src/access.ts` | What the bot may do in a channel, asked of Discord. |
+| `src/diagnostics.ts` | Log lines that are written once. |
+| `test/` | Tests for everything in `src/` that runs without a controller or Discord. |
+
+The tests are TypeScript, run by Vitest on the source, so they need no build first. They are type-checked before they run. Like the build, they run inside a Clusterio workspace, with the plugin in `external_plugins/chat_relay`:
 
 ```
-pnpm --filter @phidias0303/chat_relay run prepare
 pnpm --filter @phidias0303/chat_relay test
+pnpm --filter @phidias0303/chat_relay run coverage
 ```
+
+`src/controller.ts` and `src/instance.ts` are the glue to Clusterio and Discord and have no tests here; they are checked on a running cluster.
