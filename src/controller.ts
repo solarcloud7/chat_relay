@@ -149,7 +149,9 @@ export default async function(context: ControllerPluginContext) {
 
         const instances: InstanceView[] = [];
         for (const instance of controller.instances.values()) {
-            if (instance.status !== 'deleted') instances.push(viewOf(instance));
+            // A template is never started, so it has no chat and needs no channel of its own.
+            if (instance.status === 'deleted' || instance.config.get('instance.is_template')) continue;
+            instances.push(viewOf(instance));
         }
 
         currentDirectory = new ChannelDirectory(

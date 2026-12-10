@@ -35,7 +35,9 @@ export default function InstanceChannels() {
 
     const canRead = Boolean(account.hasPermission('core.instance.get_config'));
     const canWrite = Boolean(account.hasPermission('core.instance.update_config'));
+    // Templates are never started, so they relay nothing.
     const rows: Row[] = [...instances.values()]
+        .filter(instance => !instance.isTemplate)
         .map(instance => ({id: instance.id, name: instance.name}))
         .sort((a, b) => a.name.localeCompare(b.name));
     const ids = rows.map(row => row.id).join(',');
