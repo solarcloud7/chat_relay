@@ -2,9 +2,8 @@ import type {Diagnostic} from './diagnostics.js';
 
 /* Channel settings as types.
  *
- * A config value reaches the plugin as whatever JSON can hold: the legacy table has
- * numbers in it on real clusters, and a text field has whatever was typed. So settings
- * come in as `unknown` and `parseChannelSetting` is the only place that turns one into a
+ * A config value reaches the plugin as whatever was typed into a text field, or whatever
+ * JSON could hold if the config file was edited by hand. So settings come in as `unknown` and `parseChannelSetting` is the only place that turns one into a
  * `ChannelId`. Everything that talks to Discord takes a `ChannelId`, which makes sending
  * to a value nobody checked a compile error rather than a failed request per chat line.
  *
@@ -21,8 +20,8 @@ export type ChannelSetting =
     | {readonly kind: 'channel', readonly id: ChannelId}
     | {readonly kind: 'invalid', readonly problem: string};
 
-/** Which of the three settings decided an instance's channel. */
-export type SettingSource = 'instance' | 'legacy' | 'default';
+/** Which setting decided an instance's channel. */
+export type SettingSource = 'instance' | 'default';
 
 /** Where the chat of one instance goes, and which setting said so. */
 export type ChannelRoute =
@@ -63,39 +62,16 @@ export function parseChannelSetting(raw: unknown): ChannelSetting {
         : {kind: 'invalid', problem: NOT_AN_ID};
 }
 
-/** The legacy instance name to channel table from the controller config. */
-export class LegacyChannelTable {
-    // A Map of the table's own entries, so the instance name `constructor` finds nothing.
-    private readonly entries: ReadonlyMap<string, ChannelSetting>;
-
-    constructor(raw: unknown) {
-        const table = typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? raw : {};
-        this.entries = new Map(
-            Object.entries(table).map(([name, value]) => [name, parseChannelSetting(value)]),
-        );
-    }
-
-    settingFor(instanceName: string): ChannelSetting {
-        return this.entries.get(instanceName) ?? UNSET;
-    }
-
-    names(): string[] {
-        return [...this.entries.keys()];
-    }
-}
-
 /**
- * The channel settings of the cluster at one moment: the controller default, the legacy
- * table and every instance. Built from the live config for each use, so it is never stale.
+ * The channel settings of the cluster at one moment: the controller default and every
+ * instance. Built from the live config for each use, so it is never stale.
  */
 export class ChannelDirectory {
     private readonly defaultSetting: ChannelSetting;
-    private readonly legacy: LegacyChannelTable;
     private readonly instances: readonly InstanceView[];
 
-    constructor(defaultChannel: unknown, legacyTable: unknown, instances: Iterable<InstanceView>) {
+    constructor(defaultChannel: unknown, instances: Iterable<InstanceView>) {
         this.defaultSetting = parseChannelSetting(defaultChannel);
-        this.legacy = new LegacyChannelTable(legacyTable);
         this.instances = [...instances];
     }
 
@@ -105,14 +81,13 @@ export class ChannelDirectory {
     }
 
     /**
-     * The first of the instance's own setting, its legacy entry and the default that holds
-     * anything decides. A mistyped value relays nothing: it does not fall through to a
+     * The instance's own setting decides when it holds anything, and the default when it
+     * does not. A mistyped value relays nothing: it does not fall through to a
      * channel nobody chose for the instance.
      */
     routeFor(instance: InstanceView): ChannelRoute {
         const candidates: [SettingSource, ChannelSetting][] = [
             ['instance', parseChannelSetting(instance.channel)],
-            ['legacy', this.legacy.settingFor(instance.name)],
             ['default', this.defaultSetting],
         ];
 
@@ -184,21 +159,6 @@ export class ChannelDirectory {
                 `No Discord channel for ${withoutChannel.join(', ')}: set chat_relay.default_channel_id on the`
                 + ' controller or chat_relay.channel_id on the instance. Their chat is not relayed.',
             );
-        }
-
-        const names = new Set(this.instances.map(instance => instance.name));
-        for (const name of this.legacy.names()) {
-            const setting = this.legacy.settingFor(name);
-
-            if (!names.has(name)) {
-                // What a renamed instance leaves behind, while it moves to the default channel.
-                problems.push(`chat_relay.discord_channel_mapping entry ${name} matches no instance and is ignored.`);
-            } else if (setting.kind === 'invalid') {
-                problems.push(
-                    `chat_relay.discord_channel_mapping entry ${name} ${setting.problem}.`
-                    + ' Nothing is relayed through it.',
-                );
-            }
         }
 
         return problems.map(text => ({level: 'warn', text}));

@@ -100,8 +100,6 @@ declare module '@clusterio/lib' {
         'chat_relay.message_template': string;
         'chat_relay.notify_instance_status': boolean;
         'chat_relay.notify_host_connections': boolean;
-        // Typed as what the config can hold, not what it should: channels.ts parses it.
-        'chat_relay.discord_channel_mapping': Record<string, unknown>;
     }
 
     interface InstanceConfigFields {
@@ -165,15 +163,6 @@ export const plugin: lib.PluginDeclaration = {
             description: 'Send a line to the default channel when a host connects or disconnects.',
             type: 'boolean',
             initialValue: true,
-        },
-        'chat_relay.discord_channel_mapping': {
-            title: 'Discord Channels (legacy)',
-            description:
-                'Instance name and Discord channel ID relations from before chat_relay.channel_id existed.'
-                + ' Read only for an instance that has no channel in its own config. The ID must be stored'
-                + ' as text: a number loses its last digits.',
-            type: 'object',
-            initialValue: {},
         },
     },
     instanceConfigFields: {

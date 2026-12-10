@@ -154,7 +154,6 @@ export default async function(context: ControllerPluginContext) {
 
         currentDirectory = new ChannelDirectory(
             controller.config.get('chat_relay.default_channel_id'),
-            controller.config.get('chat_relay.discord_channel_mapping'),
             instances,
         );
 
@@ -503,10 +502,7 @@ export default async function(context: ControllerPluginContext) {
             enqueue(connect).catch(err => {
                 logger.error(`[Chat Relay] Discord reconnect failed:\n${stackOf(err)}`);
             });
-        } else if (
-            field === 'chat_relay.default_channel_id'
-            || field === 'chat_relay.discord_channel_mapping'
-        ) {
+        } else if (field === 'chat_relay.default_channel_id') {
             channelsChanged();
         } else if (field === 'chat_relay.message_template') {
             checkSettings();
@@ -514,7 +510,7 @@ export default async function(context: ControllerPluginContext) {
     });
 
     controller.hooks.instanceConfigFieldChanged.attach(plugin.name, async (_instance, field) => {
-        // The legacy mapping is keyed by name, so a rename can move an instance too.
+        // The name is in the check lines, so a rename is a change too.
         if (field === 'chat_relay.channel_id' || field === 'instance.name') channelsChanged();
     });
 

@@ -9,15 +9,11 @@ https://github.com/clusterio/clusterio
 Channels
 ------------------------
 
-The channel an instance relays to and from is the first of these that is set:
-
-1. `chat_relay.channel_id` in the instance config.
-2. The entry for the instance's name in `chat_relay.discord_channel_mapping` in the controller config (legacy).
-3. `chat_relay.default_channel_id` in the controller config.
+An instance relays to and from the channel in its own config, `chat_relay.channel_id`. An instance without one uses `chat_relay.default_channel_id` from the controller config.
 
 A cluster that sets only the default has one channel for every instance. Setting `chat_relay.channel_id` to `off` on an instance relays nothing for it.
 
-A value that is not a channel ID relays nothing and is named in the controller log; the instance does not fall through to the next setting. An entry in the legacy table must hold the ID as text, because a number loses its last digits. An entry whose name matches no instance is ignored and logged, which is what a renamed instance leaves behind.
+A value that is not a channel ID relays nothing and is named in the controller log; the instance does not fall through to the default.
 
 A message written in a Discord channel is printed in every running instance that uses that channel.
 
@@ -28,7 +24,7 @@ Checks
 
 When the controller starts, and again whenever a channel setting changes, the plugin writes to the controller log what it knows without sending anything:
 
-- Each setting that cannot work: a value that is not a channel ID, a legacy entry stored as a number or for an instance that does not exist, instances with no channel at all, a template without `__content__`.
+- Each setting that cannot work: a value that is not a channel ID, instances with no channel at all, a template without `__content__`.
 - For each channel in use, asked of Discord: its name and server and the instances that use it when the bot can read and send there, or else the reason. The reasons are that the channel does not exist, that the bot cannot see it, that it lacks View Channel or Send Messages (Send Messages in Threads for a thread), or that it is not a kind of channel that holds messages.
 - Whether the bot has the Message Content intent, which Discord to game needs.
 
@@ -58,7 +54,6 @@ Controller config
 | `chat_relay.datetime_on_message` | `true` | Put the date and time in front of each line sent to Discord. |
 | `chat_relay.notify_instance_status` | `true` | Send a line to an instance's channel when it starts, stops or fails to start. |
 | `chat_relay.notify_host_connections` | `true` | Send a line to the default channel when a host connects or disconnects. |
-| `chat_relay.discord_channel_mapping` | `{}` | Legacy instance name to channel ID table. IDs as text. |
 
 Instance config
 ------------------------
@@ -66,6 +61,11 @@ Instance config
 | Field | Default | Meaning |
 |---|---|---|
 | `chat_relay.channel_id` | empty | Channel for this instance. Empty uses the default; `off` relays nothing. |
+
+Upgrading from 1.0.7
+------------------------
+
+`chat_relay.discord_channel_mapping`, the instance name to channel table in the controller config, is gone. Put each channel ID in `chat_relay.channel_id` of its instance, or set `chat_relay.default_channel_id` for a channel that every instance shares. Until then the controller log names the instances without a channel at every start.
 
 Layout and tests
 ------------------------

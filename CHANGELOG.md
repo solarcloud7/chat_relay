@@ -7,7 +7,7 @@
 - Template for chat lines sent to Discord, with the instance name
 - Instance start and stop notices, and host connection notices
 - Discord messages are sent to running instances only
-- The channel mapping table is read as a fallback and starts empty
+- Breaking: `chat_relay.discord_channel_mapping` is removed. Set `chat_relay.channel_id` on each instance, or the default
 - A channel value that is not a Discord ID relays nothing and is named in the log
 - At startup and after a channel change, each channel is checked with Discord: that it exists and that the bot may read and send there
 - A missing Message Content intent is named at startup
