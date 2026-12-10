@@ -18,8 +18,9 @@ import type {HostEvent} from './messages.js';
  * rotation can't leave one half running on the old credential.
  *
  * Both directions ask a `ChannelDirectory` (channels.ts) which channel an instance uses.
- * One is built from the live config for each use, so the two directions can never disagree
- * and nothing goes stale after a rename or an edit. `post` takes only a `ChannelId`, which
+ * One is built from the live config and dropped on every channel setting or instance status
+ * change, so the two directions can never disagree and nothing goes stale after a rename or
+ * an edit. `post` takes only a `ChannelId`, which
  * only the directory's parser produces.
  */
 
@@ -137,18 +138,27 @@ export default async function(context: ControllerPluginContext) {
         channel: instance.config.get('chat_relay.channel_id'),
     });
 
+    // Kept until a channel setting or an instance's status changes, so a Discord message in
+    // a channel nobody relays costs a lookup and not a walk over every instance.
+    let currentDirectory: ChannelDirectory | null = null;
+    const forgetDirectory = () => { currentDirectory = null; };
+
     /** The channel settings as they are right now. */
     const directory = () => {
+        if (currentDirectory) return currentDirectory;
+
         const instances: InstanceView[] = [];
         for (const instance of controller.instances.values()) {
             if (instance.status !== 'deleted') instances.push(viewOf(instance));
         }
 
-        return new ChannelDirectory(
+        currentDirectory = new ChannelDirectory(
             controller.config.get('chat_relay.default_channel_id'),
             controller.config.get('chat_relay.discord_channel_mapping'),
             instances,
         );
+
+        return currentDirectory;
     };
 
     const template = () => MessageTemplate.parse(controller.config.get('chat_relay.message_template'));
@@ -468,6 +478,7 @@ export default async function(context: ControllerPluginContext) {
 
     /** Channels changed somewhere: check them again, and open or close the gateway to match. */
     const channelsChanged = () => {
+        forgetDirectory();
         refusedChannels.reset();
         unreachableInstances.reset();
         buckets.clear();
@@ -514,6 +525,9 @@ export default async function(context: ControllerPluginContext) {
     };
 
     controller.hooks.instanceStatusChanged.attach(plugin.name, async (instance, prev) => {
+        // Which instances are running is part of the directory.
+        forgetDirectory();
+
         // A created or deleted instance can be the first or the last one with a channel.
         if (prev == null || instance.status === 'deleted') channelsChanged();
 
