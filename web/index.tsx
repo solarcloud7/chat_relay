@@ -1,2 +1,20 @@
-// Clusterio looks for the web entry at web/index.tsx in the plugin's folder. The source is in src/web/.
-export {default} from '../src/web/index.js';
+import type {WebPluginContext} from "@clusterio/web_ui";
+import RelayPage from "./RelayPage.js";
+import "./style.css";
+
+// The plugin's part of the Clusterio dashboard: its own page, where all of its settings are
+// entered. The config pages show only Load Plugin.
+//
+export default async function(context: WebPluginContext) {
+	const {control, plugin} = context;
+
+	control.hooks.pages.attach(plugin.name, () => [
+		{
+			path: "/chat_relay",
+			sidebarName: "Chat Relay",
+			// The page shows what is in the controller config and in the instance configs.
+			permission: account => account.hasAnyPermission("core.controller.get_config", "core.instance.get_config"),
+			content: <RelayPage />,
+		},
+	]);
+}

@@ -1,0 +1,171 @@
+# Builds the plugin, lints it and runs its tests on every pull request and on every push to main.
+# A tag `v<version>` also packs the plugin, publishes it to npm and creates the GitHub Release.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  # Run by hand, it rehearses the packing. Nothing is published.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request replaces the run before it. A release is
+# never replaced half way.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.x
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      # Type-checks the plugin and its page, then bundles the page.
+      - name: Build
+        run: npm run build
+
+      - name: Lint
+        run: npm run lint
+
+      # Type-checks the tests, then runs them.
+      - name: Test
+        run: npm test
+
+  # Packed once. The publish and release jobs use these bytes.
+  package:
+    name: Pack the release package
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      artifact-id: ${{ steps.packed.outputs.artifact-id }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.x
+          cache: npm
+
+      - name: Install
+        run: npm ci --ignore-scripts
+
+      - name: Build
+        run: npm run build
+
+      # The files Clusterio loads: the declaration, the two entrypoints and the page.
+      - name: Pack
+        run: |
+          mkdir -p release-package
+          npm pack --ignore-scripts --pack-destination release-package
+          mv release-package/*.tgz release-package/package.tgz
+          tar -tzf release-package/package.tgz > release-package/files.txt
+          for file in dist/node/index.js dist/node/controller.js dist/node/instance.js dist/web/manifest.json; do
+            grep -qx "package/$file" release-package/files.txt || { echo "packed file missing: $file"; exit 1; }
+          done
+
+      - name: Keep the packed tarball
+        id: packed
+        uses: actions/upload-artifact@v7
+        with:
+          name: packed-package-${{ github.run_attempt }}
+          path: release-package/package.tgz
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish to npm
+    needs: [test, package]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    permissions:
+      contents: read
+      # npm takes the identity of this run in place of a token, and signs the provenance with it.
+      id-token: write
+
+    environment: npm-publish
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.x
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Download the package packed by this run
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact-id }}
+          path: release-package
+
+      - name: Check the tag and choose the npm tag
+        id: version
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          test "$GITHUB_REF_NAME" = "v$VERSION" || { echo "tag $GITHUB_REF_NAME does not match package version $VERSION"; exit 1; }
+          DIST_TAG=$(node scripts/release-channel.mjs "$VERSION")
+          echo "dist-tag=$DIST_TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Publish to npm
+        env:
+          NPM_DIST_TAG: ${{ steps.version.outputs.dist-tag }}
+        run: npm publish ./release-package/package.tgz --ignore-scripts --provenance --access public --tag "$NPM_DIST_TAG"
+
+  # Apart from publish: npm takes a version once, so a Release that failed can be run again by itself.
+  github-release:
+    name: Create the GitHub Release
+    needs: [package, publish]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download the package published by this run
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact-id }}
+          path: release-package
+
+      # The notes are the section of the changelog for this version.
+      - name: Write the release notes
+        run: |
+          awk -v heading="## $GITHUB_REF_NAME" '
+            $0 == heading { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          test -s release-notes.md || { echo "CHANGELOG.md has no section $GITHUB_REF_NAME"; exit 1; }
+
+      - name: Create the Release with the published tarball
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          case "$GITHUB_REF_NAME" in *-*) flags+=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" release-package/package.tgz --verify-tag \
+            --title "$GITHUB_REF_NAME" --notes-file release-notes.md "${flags[@]}"

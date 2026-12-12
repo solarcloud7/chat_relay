@@ -1,20 +1,31 @@
 # Changelog
 
-## Unreleased
+## v2.0.0
 
-- Default channel in the controller config, and a channel per instance in the instance config
-- `off` as an instance channel relays nothing for that instance
-- Template for chat lines sent to Discord, with the instance name: `[{instance_name}] {content}`
-- Instance start and stop notices, and host connection notices
-- Discord messages are sent to running instances only
-- Breaking: `chat_relay.discord_channel_mapping` is removed. Set `chat_relay.channel_id` on each instance, or the default
-- A channel value that is not a Discord ID relays nothing and is named in the log
-- At startup and after a channel change, each channel is checked with Discord: that it exists and that the bot may read and send there
-- A missing Message Content intent is named at startup
-- A send refused because of the channel is logged once with the reason instead of on every line
-- Dashboard: channel fields show the channel's name and have a Test button that posts a line there; the template field shows the lines it produces; the controller page lists every instance's channel
-- New permission `chat_relay.channel.check` for the name lookup and the Test button, not granted by default
-- Source is in `src/` and tests in `test/`, run with `pnpm test` (Vitest)
+### Breaking
+
+- `chat_relay.discord_channel_mapping` is removed. Set `chat_relay.channel_id` on each instance, or `chat_relay.default_channel_id`.
+- `chat_relay.datetime_on_message` is removed. Lines no longer start with the time. Add `{datetime}` to `chat_relay.message_template` for it.
+- The package is `@solarcloud7/chat_relay`.
+- What a player types is shown in Discord as typed. Formatting, masked links and mentions in it do nothing.
+- The controller and every host are updated together: an instance on an older version prints nothing that is written in Discord.
+
+### Features
+
+- Added `chat_relay.default_channel_id` and a per-instance `chat_relay.channel_id`, with `off` to relay nothing.
+- Added `chat_relay.message_template` with `{content}`, `{instance_name}` and `{datetime}`, sent as a Discord timestamp.
+- Added `chat_relay.discord_invite`, shown to each player who joins.
+- Added instance start and stop notices and host connection notices.
+- Added a Chat Relay page to the web interface for every setting.
+- Added the `chat_relay.channel.check` permission for the bot status and the lookups on that page.
+- Added channel and Message Content intent checks, written to the controller log.
+- The bot asks Discord again for the connection its messages arrive over when Discord closes or refuses it. The Chat Relay page says while it is down.
+- An instance keeps its last 200 lines for a controller it cannot reach.
+
+### Fixes
+
+- A mention typed in the game is no longer posted with a stray `>`.
+- The Chat Relay page no longer waits forever when one config cannot be read.
 
 ## v1.0.6
 
@@ -31,4 +42,3 @@
 ## v1.0.0
 
 - Initial
-

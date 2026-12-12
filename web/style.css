@@ -1,0 +1,27 @@
+/*
+ * The Chat Relay page. A rule that sets what antd also sets names antd's class beside its own,
+ * so it applies whichever of the two stylesheets the browser loads last.
+ */
+
+/*
+ * Discord draws a server's icon as a square with well-rounded corners. antd sets the corners of
+ * a small square avatar with two of its classes, so this rule names both.
+ */
+.cr-server-icon.ant-avatar.ant-avatar-square { border-radius: 30%; font-size: 10px; }
+/* The icon of the default's server, in a row that uses the default, is dimmed like the text beside it. */
+.cr-server-icon-inherited { opacity: 0.55; }
+
+/* antd gives a dropdown and a text field no width of their own. */
+.cr-place-select.ant-select { width: 210px; }
+.cr-channel-id.ant-input { width: 190px; }
+.cr-invite.ant-input-group-wrapper { width: 240px; }
+.cr-token.ant-input-affix-wrapper { width: 440px; max-width: 100%; }
+.cr-template.ant-input { max-width: 440px; }
+
+/* A button that reads as a link in the middle of a sentence. */
+.cr-inline-link.ant-btn { padding: 0; }
+
+/* Discord hides a spoiler until it is clicked. Here it is marked, and readable. */
+.cr-spoiler { background: rgba(128, 128, 128, 0.35); border-radius: 3px; padding: 0 2px; }
+/* Discord sets a timestamp apart from the text around it. */
+.cr-timestamp { background: rgba(128, 128, 128, 0.2); border-radius: 3px; padding: 0 2px; }
